@@ -3,15 +3,16 @@ import { env } from './env';
 
 export function getAllowedOrigins(): string[] {
   return env.CORS_ORIGINS.split(',')
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 }
 
 export const corsOptions: CorsOptions = {
   origin(origin, callback) {
     const allowed = getAllowedOrigins();
+    const normalizedOrigin = origin ? origin.replace(/\/+$/, '') : undefined;
     // Allow non-browser clients (curl, Postman, server-to-server) when origin is absent
-    if (!origin || allowed.includes(origin)) {
+    if (!normalizedOrigin || allowed.includes(normalizedOrigin)) {
       callback(null, true);
       return;
     }

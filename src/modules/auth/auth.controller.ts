@@ -7,7 +7,7 @@ import * as authService from './auth.service';
 const cookieOptions = {
   httpOnly: true,
   secure: env.COOKIE_SECURE,
-  sameSite: 'lax' as const,
+  sameSite: (env.COOKIE_SECURE ? 'none' : 'lax') as 'none' | 'lax',
   path: '/',
 };
 

@@ -77,6 +77,18 @@ describe('Health, Security & Error Envelope', () => {
     });
   });
 
+  it('responds to CORS preflight OPTIONS /api/v1/auth/login with valid headers', async () => {
+    const res = await request(app)
+      .options('/api/v1/auth/login')
+      .set('Origin', 'http://localhost:3000')
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'Content-Type, Authorization');
+
+    expect(res.status).toBe(204);
+    expect(res.headers['access-control-allow-origin']).toBe('http://localhost:3000');
+    expect(res.headers['access-control-allow-credentials']).toBe('true');
+  });
+
   it('exposes OpenAPI 3.0.3 JSON specification at /api/docs.json', async () => {
     const res = await request(app).get('/api/docs.json');
     expect(res.status).toBe(200);

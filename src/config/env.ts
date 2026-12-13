@@ -3,13 +3,33 @@ import { z } from 'zod';
 
 dotenv.config();
 
+const emptyToUndefined = (val: unknown) =>
+  typeof val === 'string' && val.trim() === '' ? undefined : val;
+
 const isProd = process.env.NODE_ENV === 'production';
+const isRailway = Boolean(
+  process.env.RAILWAY_ENVIRONMENT ||
+    process.env.RAILWAY_PROJECT_ID ||
+    process.env.RAILWAY_PUBLIC_DOMAIN ||
+    process.env.RAILWAY_SERVICE_ID
+);
 
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-    PORT: z.coerce.number().int().positive().default(4000),
-    HOST: z.string().min(1).default('127.0.0.1'),
+    PORT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(4000)),
+    HOST: z
+      .preprocess(
+        emptyToUndefined,
+        z.string().min(1).default(isProd || isRailway ? '0.0.0.0' : '127.0.0.1')
+      )
+      .transform((val) => {
+        const normalized = val.trim();
+        if (isRailway && (normalized === '127.0.0.1' || normalized === 'localhost')) {
+          return '0.0.0.0';
+        }
+        return normalized;
+      }),
     API_PREFIX: z.string().default('/api/v1'),
     BUSINESS_TIMEZONE: z.string().default('Asia/Colombo'),
 
@@ -27,9 +47,8 @@ const envSchema = z
     JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
     JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
     COOKIE_SECURE: z
-      .string()
-      .optional()
-      .transform((val) => (val !== undefined ? val === 'true' : isProd)),
+      .preprocess(emptyToUndefined, z.string().optional())
+      .transform((val) => (val !== undefined ? val.trim().toLowerCase() === 'true' : isProd)),
 
     R2_ACCOUNT_ID: z.string().default(''),
     R2_ACCESS_KEY_ID: z.string().default(''),
@@ -38,8 +57,8 @@ const envSchema = z
     R2_ENDPOINT: z.string().default(''),
     R2_PUBLIC_BASE_URL: z.string().default(''),
 
-    INITIAL_ADMIN_EMAIL: z.string().email().optional(),
-    INITIAL_ADMIN_PASSWORD: z.string().min(8).optional(),
+    INITIAL_ADMIN_EMAIL: z.preprocess(emptyToUndefined, z.string().email().optional()),
+    INITIAL_ADMIN_PASSWORD: z.preprocess(emptyToUndefined, z.string().min(8).optional()),
     INITIAL_ADMIN_NAME: z.string().default('Ceylonix Super Admin'),
 
     EMAIL_PROVIDER: z.string().default(''),
