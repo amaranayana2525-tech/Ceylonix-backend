@@ -1,0 +1,1034 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum AdminRole {
+  SUPER_ADMIN
+  ADMINISTRATOR
+  BOOKING_MANAGER
+  CONTENT_MANAGER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum PricingType {
+  FIXED_PRICE
+  PER_PERSON
+  PER_VEHICLE
+  CUSTOM_QUOTE_ONLY
+}
+
+enum Currency {
+  USD
+  LKR
+}
+
+enum ServiceType {
+  AIRPORT_TRANSFER
+  DAY_TOUR
+  TOUR_PACKAGE
+  CUSTOM_TOUR
+}
+
+enum BookingStatus {
+  NEW_INQUIRY
+  REVIEWING
+  QUOTATION_SENT
+  AWAITING_CUSTOMER
+  CONFIRMED
+  PAID
+  COMPLETED
+  CANCELLED
+  REJECTED
+}
+
+enum CustomTourStatus {
+  NEW
+  REVIEWING
+  PLANNING
+  QUOTATION_SENT
+  ACCEPTED
+  REJECTED
+}
+
+enum QuotationStatus {
+  DRAFT
+  SENT
+  VIEWED
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum QuotationItemType {
+  TRANSPORT
+  DRIVER
+  ACCOMMODATION
+  ACTIVITY
+  ENTRANCE_FEE
+  ADDITIONAL_SERVICE
+  OTHER
+}
+
+enum VehicleAvailability {
+  AVAILABLE
+  EN_ROUTE
+  RESERVED
+  MAINTENANCE
+}
+
+enum MediaCategory {
+  LOGOS
+  HOMEPAGE
+  DESTINATIONS
+  TOURS
+  PACKAGES
+  TRANSFERS
+  VEHICLES
+  REVIEWS
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  FLAGGED
+}
+
+enum EmailStatus {
+  PENDING_PROVIDER_CONFIG
+  QUEUED
+  SENT
+  FAILED
+}
+
+// ============================================================================
+// A. AUTHENTICATION, USERS & AUDIT
+// ============================================================================
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  fullName     String
+  email        String     @unique
+  phone        String?
+  passwordHash String
+  role         AdminRole  @default(BOOKING_MANAGER)
+  status       UserStatus @default(ACTIVE)
+  lastLoginAt  DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  deletedAt    DateTime?
+
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  auditLogs           AuditLog[]
+  quotationsCreated   Quotation[]          @relation("QuotationCreatedBy")
+  mediaUploads        MediaAsset[]
+  bookingNotes        BookingNote[]
+  customTourNotes     CustomTourNote[]
+
+  @@index([role, status])
+  @@index([deletedAt])
+}
+
+model RefreshToken {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  tokenHash   String    @unique
+  familyId    String    @db.Uuid
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  replacedBy  String?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String?  @db.Uuid
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+// ============================================================================
+// B. CUSTOMERS
+// ============================================================================
+
+model Customer {
+  id        String    @id @default(uuid()) @db.Uuid
+  fullName  String
+  email     String    @unique
+  country   String?
+  phone     String?
+  whatsapp  String?
+  vipTier   String    @default("Standard")
+  notes     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  bookings           Booking[]
+  customTourRequests CustomTourRequest[]
+  quotations         Quotation[]
+  reviews            Review[]
+
+  @@index([fullName])
+  @@index([deletedAt])
+}
+
+// ============================================================================
+// C. DESTINATIONS
+// ============================================================================
+
+model Destination {
+  id               String    @id @default(uuid()) @db.Uuid
+  name             String
+  slug             String    @unique
+  region           String
+  shortDescription String
+  description      String
+  coverImageUrl    String?
+  attractions      Json?
+  latitude         Decimal?  @db.Decimal(9, 6)
+  longitude        Decimal?  @db.Decimal(9, 6)
+  bestTimeToVisit  String?
+  driveFromColombo String?
+  seoTitle         String?
+  seoDescription   String?
+  published        Boolean   @default(false)
+  displayOrder     Int       @default(0)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  images   DestinationImage[]
+  tours    DestinationTour[]
+  packages PackageDestination[]
+
+  @@index([published, displayOrder])
+  @@index([region])
+}
+
+model DestinationImage {
+  id            String   @id @default(uuid()) @db.Uuid
+  destinationId String   @db.Uuid
+  url           String
+  altText       String?
+  displayOrder  Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  destination Destination @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+
+  @@index([destinationId, displayOrder])
+}
+
+model DestinationTour {
+  destinationId String @db.Uuid
+  tourId        String @db.Uuid
+
+  destination Destination @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+  tour        Tour        @relation(fields: [tourId], references: [id], onDelete: Cascade)
+
+  @@id([destinationId, tourId])
+}
+
+// ============================================================================
+// D. DAY TOURS
+// ============================================================================
+
+model Tour {
+  id                 String      @id @default(uuid()) @db.Uuid
+  title              String
+  slug               String      @unique
+  category           String
+  shortDescription   String
+  fullDescription    String
+  duration           String
+  departureLocations String[]
+  routeSummary       String?
+  mileageKm          Int?
+  coverImageUrl      String?
+  pricingType        PricingType @default(CUSTOM_QUOTE_ONLY)
+  currency           Currency    @default(USD)
+  basePriceMinor     Int?
+  pricingConfig      Json?
+  published          Boolean     @default(false)
+  featured           Boolean     @default(false)
+  seoTitle           String?
+  seoDescription     String?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+  deletedAt          DateTime?
+
+  images             TourImage[]
+  destinations       DestinationTour[]
+  itineraryItems     TourItineraryItem[]
+  inclusions         TourInclusion[]
+  exclusions         TourExclusion[]
+  highlights         TourHighlight[]
+  faqs               TourFAQ[]
+  optionalActivities TourOptionalActivity[]
+  bookings           Booking[]
+  reviews            Review[]
+
+  @@index([published, featured])
+  @@index([category])
+}
+
+model TourImage {
+  id           String   @id @default(uuid()) @db.Uuid
+  tourId       String   @db.Uuid
+  url          String
+  altText      String?
+  displayOrder Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  tour Tour @relation(fields: [tourId], references: [id], onDelete: Cascade)
+
+  @@index([tourId, displayOrder])
+}
+
+model TourItineraryItem {
+  id          String  @id @default(uuid()) @db.Uuid
+  tourId      String  @db.Uuid
+  timeLabel   String?
+  title       String
+  location    String?
+  description String
+  tip         String?
+  sortOrder   Int     @default(0)
+
+  tour Tour @relation(fields: [tourId], references: [id], onDelete: Cascade)
+
+  @@index([tourId, sortOrder])
+}
+
+model TourInclusion {
+  id        String @id @default(uuid()) @db.Uuid
+  tourId    String @db.Uuid
+  text      String
+  sortOrder Int    @default(0)
+
+  tour Tour @relation(fields: [tourId], references: [id], onDelete: Cascade)
+
+  @@index([tourId, sortOrder])
+}
+
+model TourExclusion {
+  id        String @id @default(uuid()) @db.Uuid
+  tourId    String @db.Uuid
+  text      String
+  sortOrder Int    @default(0)
+
+  tour Tour @relation(fields: [tourId], references: [id], onDelete: Cascade)
+
+  @@index([tourId, sortOrder])
+}
+
+model TourHighlight {
+  id          String  @id @default(uuid()) @db.Uuid
+  tourId      String  @db.Uuid
+  title       String
+  subtitle    String?
+  description String
+  sortOrder   Int     @default(0)
+
+  tour Tour @relation(fields: [tourId], references: [id], onDelete: Cascade)
+
+  @@index([tourId, sortOrder])
+}
+
+model TourFAQ {
+  id        String @id @default(uuid()) @db.Uuid
+  tourId    String @db.Uuid
+  question  String
+  answer    String
+  sortOrder Int    @default(0)
+
+  tour Tour @relation(fields: [tourId], references: [id], onDelete: Cascade)
+
+  @@index([tourId, sortOrder])
+}
+
+model TourOptionalActivity {
+  id          String   @id @default(uuid()) @db.Uuid
+  tourId      String   @db.Uuid
+  name        String
+  description String
+  duration    String?
+  priceMinor  Int?
+  currency    Currency @default(USD)
+  sortOrder   Int      @default(0)
+
+  tour Tour @relation(fields: [tourId], references: [id], onDelete: Cascade)
+
+  @@index([tourId, sortOrder])
+}
+
+// ============================================================================
+// E. MULTI-DAY TOUR PACKAGES
+// ============================================================================
+
+model TourPackage {
+  id                   String      @id @default(uuid()) @db.Uuid
+  name                 String
+  slug                 String      @unique
+  durationDays         Int
+  durationNights       Int
+  shortDescription     String
+  description          String
+  routeSummary         String?
+  idealTravellerType   String?
+  accommodationSummary String?
+  coverImageUrl        String?
+  pricingType          PricingType @default(CUSTOM_QUOTE_ONLY)
+  currency             Currency    @default(USD)
+  basePriceMinor       Int?
+  pricingConfig        Json?
+  customizationEnabled Boolean     @default(true)
+  published            Boolean     @default(false)
+  featured             Boolean     @default(false)
+  seoTitle             String?
+  seoDescription       String?
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+  deletedAt            DateTime?
+
+  days         PackageDay[]
+  destinations PackageDestination[]
+  images       PackageImage[]
+  inclusions   PackageInclusion[]
+  exclusions   PackageExclusion[]
+  faqs         PackageFAQ[]
+  bookings     Booking[]
+
+  @@index([published, featured])
+}
+
+model PackageDay {
+  id              String  @id @default(uuid()) @db.Uuid
+  packageId       String  @db.Uuid
+  dayNumber       Int
+  title           String
+  route           String?
+  distance        String?
+  overnight       String?
+  description     String
+  optionalUpgrade String?
+  sortOrder       Int     @default(0)
+
+  tourPackage TourPackage          @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  activities  PackageDayActivity[]
+
+  @@index([packageId, sortOrder])
+}
+
+model PackageDayActivity {
+  id           String  @id @default(uuid()) @db.Uuid
+  packageDayId String  @db.Uuid
+  title        String
+  description  String?
+  sortOrder    Int     @default(0)
+
+  packageDay PackageDay @relation(fields: [packageDayId], references: [id], onDelete: Cascade)
+
+  @@index([packageDayId, sortOrder])
+}
+
+model PackageDestination {
+  packageId     String @db.Uuid
+  destinationId String @db.Uuid
+
+  tourPackage TourPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  destination Destination @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+
+  @@id([packageId, destinationId])
+}
+
+model PackageImage {
+  id           String   @id @default(uuid()) @db.Uuid
+  packageId    String   @db.Uuid
+  url          String
+  altText      String?
+  displayOrder Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  tourPackage TourPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@index([packageId, displayOrder])
+}
+
+model PackageInclusion {
+  id        String @id @default(uuid()) @db.Uuid
+  packageId String @db.Uuid
+  text      String
+  sortOrder Int    @default(0)
+
+  tourPackage TourPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@index([packageId, sortOrder])
+}
+
+model PackageExclusion {
+  id        String @id @default(uuid()) @db.Uuid
+  packageId String @db.Uuid
+  text      String
+  sortOrder Int    @default(0)
+
+  tourPackage TourPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@index([packageId, sortOrder])
+}
+
+model PackageFAQ {
+  id        String @id @default(uuid()) @db.Uuid
+  packageId String @db.Uuid
+  question  String
+  answer    String
+  sortOrder Int    @default(0)
+
+  tourPackage TourPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@index([packageId, sortOrder])
+}
+
+// ============================================================================
+// F & G. AIRPORT TRANSFERS, VEHICLES & DRIVERS
+// ============================================================================
+
+model VehicleCategory {
+  id                String   @id @default(uuid()) @db.Uuid
+  name              String   @unique
+  slug              String   @unique
+  description       String?
+  passengerCapacity Int
+  luggageCapacity   Int
+  features          String[]
+  imageUrl          String?
+  active            Boolean  @default(true)
+  displayOrder      Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  vehicles       Vehicle[]
+  transferRoutes TransferRouteVehicle[]
+}
+
+model Vehicle {
+  id                     String              @id @default(uuid()) @db.Uuid
+  categoryId             String              @db.Uuid
+  name                   String
+  make                   String
+  model                  String
+  registrationIdentifier String              @unique
+  passengerCapacity      Int
+  luggageCapacity        Int
+  features               String[]
+  imageUrls              String[]
+  availabilityStatus     VehicleAvailability @default(AVAILABLE)
+  active                 Boolean             @default(true)
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+  deletedAt              DateTime?
+
+  category           VehicleCategory             @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  bookingAssignments BookingVehicleAssignment[]
+  preferredBookings  Booking[]                   @relation("PreferredVehicle")
+
+  @@index([categoryId, availabilityStatus])
+  @@index([active, deletedAt])
+}
+
+model Driver {
+  id          String    @id @default(uuid()) @db.Uuid
+  fullName    String
+  phone       String
+  sltdaBadge  String?
+  languages   String[]
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  bookingAssignments BookingDriverAssignment[]
+}
+
+model TransferRoute {
+  id                  String      @id @default(uuid()) @db.Uuid
+  title               String
+  slug                String      @unique
+  pickupLocation      String
+  dropoffLocation     String
+  routeDescription    String
+  highway             String?
+  distanceKm          Int?
+  estimatedDuration   String?
+  coverImageUrl       String?
+  pricingType         PricingType @default(CUSTOM_QUOTE_ONLY)
+  published           Boolean     @default(false)
+  popular             Boolean     @default(false)
+  displayOrder        Int         @default(0)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+  deletedAt           DateTime?
+
+  vehicleCategories TransferRouteVehicle[]
+  pricing           TransferPricing[]
+  bookings          Booking[]
+
+  @@index([published, displayOrder])
+}
+
+model TransferRouteVehicle {
+  routeId           String @db.Uuid
+  vehicleCategoryId String @db.Uuid
+
+  route           TransferRoute   @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  vehicleCategory VehicleCategory @relation(fields: [vehicleCategoryId], references: [id], onDelete: Cascade)
+
+  @@id([routeId, vehicleCategoryId])
+}
+
+model TransferPricing {
+  id                String      @id @default(uuid()) @db.Uuid
+  routeId           String      @db.Uuid
+  vehicleCategoryId String      @db.Uuid
+  pricingType       PricingType @default(CUSTOM_QUOTE_ONLY)
+  currency          Currency    @default(USD)
+  amountMinor       Int?
+  notes             String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  route TransferRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+
+  @@unique([routeId, vehicleCategoryId, currency])
+}
+
+// ============================================================================
+// H. BOOKINGS
+// ============================================================================
+
+model Booking {
+  id                 String        @id @default(uuid()) @db.Uuid
+  bookingReference   String        @unique
+  idempotencyKey     String?       @unique
+  customerId         String        @db.Uuid
+  serviceType        ServiceType
+  tourId             String?       @db.Uuid
+  packageId          String?       @db.Uuid
+  transferRouteId    String?       @db.Uuid
+  preferredVehicleId String?       @db.Uuid
+  travelDate         DateTime      @db.Date
+  endDate            DateTime?     @db.Date
+  pickupTime         String?
+  pickupLocation     String
+  dropoffLocation    String?
+  adultCount         Int           @default(1)
+  childCount         Int           @default(0)
+  passengerCount     Int           @default(1)
+  luggageCount       Int           @default(0)
+  flightNumber       String?
+  customerNotes      String?
+  adminNotes         String?
+  status             BookingStatus @default(NEW_INQUIRY)
+  currency           Currency      @default(USD)
+  pricingSnapshot    Json?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  deletedAt          DateTime?
+
+  customer          Customer                   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  tour              Tour?                      @relation(fields: [tourId], references: [id], onDelete: SetNull)
+  tourPackage       TourPackage?               @relation(fields: [packageId], references: [id], onDelete: SetNull)
+  transferRoute     TransferRoute?             @relation(fields: [transferRouteId], references: [id], onDelete: SetNull)
+  preferredVehicle  Vehicle?                   @relation("PreferredVehicle", fields: [preferredVehicleId], references: [id], onDelete: SetNull)
+  statusHistory     BookingStatusHistory[]
+  notes             BookingNote[]
+  vehicleAssignment BookingVehicleAssignment[]
+  driverAssignment  BookingDriverAssignment[]
+  quotations        Quotation[]
+  reviews           Review[]
+
+  @@index([customerId])
+  @@index([status, travelDate])
+  @@index([serviceType])
+  @@index([createdAt])
+}
+
+model BookingStatusHistory {
+  id         String        @id @default(uuid()) @db.Uuid
+  bookingId  String        @db.Uuid
+  fromStatus BookingStatus?
+  toStatus   BookingStatus
+  reason     String?
+  changedBy  String?
+  createdAt  DateTime      @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, createdAt])
+}
+
+model BookingNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  bookingId String   @db.Uuid
+  authorId  String?  @db.Uuid
+  note      String
+  createdAt DateTime @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  author  User?   @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([bookingId, createdAt])
+}
+
+model BookingVehicleAssignment {
+  id         String   @id @default(uuid()) @db.Uuid
+  bookingId  String   @db.Uuid
+  vehicleId  String   @db.Uuid
+  assignedBy String?
+  notes      String?
+  assignedAt DateTime @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+
+  @@index([bookingId])
+  @@index([vehicleId])
+}
+
+model BookingDriverAssignment {
+  id         String   @id @default(uuid()) @db.Uuid
+  bookingId  String   @db.Uuid
+  driverId   String   @db.Uuid
+  assignedBy String?
+  notes      String?
+  assignedAt DateTime @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  driver  Driver  @relation(fields: [driverId], references: [id], onDelete: Restrict)
+
+  @@index([bookingId])
+  @@index([driverId])
+}
+
+// ============================================================================
+// I. CUSTOM TOUR REQUESTS
+// ============================================================================
+
+model CustomTourRequest {
+  id                      String           @id @default(uuid()) @db.Uuid
+  reference               String           @unique
+  customerId              String           @db.Uuid
+  arrivalDate             DateTime         @db.Date
+  departureDate           DateTime         @db.Date
+  numberOfDays            Int
+  adults                  Int              @default(1)
+  children                Int              @default(0)
+  pickupHub               String?
+  vehiclePreference       String?
+  accommodationPreference String?
+  budgetRange             String?
+  travelPace              String?
+  specialRequests         String?
+  adminNotes              String?
+  draftItinerary          Json?
+  status                  CustomTourStatus @default(NEW)
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+  deletedAt               DateTime?
+
+  customer     Customer                @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  destinations CustomTourDestination[]
+  interests    CustomTourInterest[]
+  notes        CustomTourNote[]
+  quotations   Quotation[]
+
+  @@index([customerId])
+  @@index([status, arrivalDate])
+}
+
+model CustomTourDestination {
+  id                  String @id @default(uuid()) @db.Uuid
+  customTourRequestId String @db.Uuid
+  destinationName     String
+  sortOrder           Int    @default(0)
+
+  customTourRequest CustomTourRequest @relation(fields: [customTourRequestId], references: [id], onDelete: Cascade)
+
+  @@index([customTourRequestId])
+}
+
+model CustomTourInterest {
+  id                  String @id @default(uuid()) @db.Uuid
+  customTourRequestId String @db.Uuid
+  interest            String
+
+  customTourRequest CustomTourRequest @relation(fields: [customTourRequestId], references: [id], onDelete: Cascade)
+
+  @@index([customTourRequestId])
+}
+
+model CustomTourNote {
+  id                  String   @id @default(uuid()) @db.Uuid
+  customTourRequestId String   @db.Uuid
+  authorId            String?  @db.Uuid
+  note                String
+  createdAt           DateTime @default(now())
+
+  customTourRequest CustomTourRequest @relation(fields: [customTourRequestId], references: [id], onDelete: Cascade)
+  author            User?             @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([customTourRequestId])
+}
+
+// ============================================================================
+// J. QUOTATIONS
+// ============================================================================
+
+model Quotation {
+  id                     String          @id @default(uuid()) @db.Uuid
+  quotationReference     String          @unique
+  customerId             String          @db.Uuid
+  bookingId              String?         @db.Uuid
+  customTourRequestId    String?         @db.Uuid
+  createdById            String?         @db.Uuid
+  title                  String?
+  currency               Currency        @default(USD)
+  subtotalMinor          Int             @default(0)
+  discountMinor          Int             @default(0)
+  taxMinor               Int             @default(0)
+  additionalChargesMinor Int             @default(0)
+  totalMinor             Int             @default(0)
+  taxRateBasisPoints     Int             @default(0)
+  validUntil             DateTime?       @db.Date
+  status                 QuotationStatus @default(DRAFT)
+  customerNotes          String?
+  paymentTerms           String?
+  internalNotes          String?
+  internalCosts          Json?
+  publicAccessTokenHash  String?         @unique
+  publicTokenExpiresAt   DateTime?
+  sentAt                 DateTime?
+  viewedAt               DateTime?
+  respondedAt            DateTime?
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  customer          Customer                 @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  booking           Booking?                 @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  customTourRequest CustomTourRequest?       @relation(fields: [customTourRequestId], references: [id], onDelete: SetNull)
+  createdBy         User?                    @relation("QuotationCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  items             QuotationItem[]
+  statusHistory     QuotationStatusHistory[]
+
+  @@index([customerId])
+  @@index([bookingId])
+  @@index([status])
+}
+
+model QuotationItem {
+  id              String            @id @default(uuid()) @db.Uuid
+  quotationId     String            @db.Uuid
+  itemType        QuotationItemType @default(OTHER)
+  description     String
+  quantity        Int               @default(1)
+  unitAmountMinor Int
+  totalMinor      Int
+  sortOrder       Int               @default(0)
+
+  quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+
+  @@index([quotationId, sortOrder])
+}
+
+model QuotationStatusHistory {
+  id          String           @id @default(uuid()) @db.Uuid
+  quotationId String           @db.Uuid
+  fromStatus  QuotationStatus?
+  toStatus    QuotationStatus
+  reason      String?
+  changedBy   String?
+  createdAt   DateTime         @default(now())
+
+  quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+
+  @@index([quotationId, createdAt])
+}
+
+// ============================================================================
+// K. MEDIA MANAGEMENT (CLOUDFLARE R2)
+// ============================================================================
+
+model MediaAsset {
+  id               String        @id @default(uuid()) @db.Uuid
+  originalFilename String
+  objectKey        String        @unique
+  publicUrl        String
+  contentType      String
+  fileSize         Int
+  width            Int?
+  height           Int?
+  altText          String?
+  category         MediaCategory @default(HOMEPAGE)
+  relatedEntity    String?
+  relatedEntityId  String?
+  uploadedById     String?       @db.Uuid
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  uploadedBy User? @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([category])
+  @@index([relatedEntity, relatedEntityId])
+}
+
+// ============================================================================
+// L. REVIEWS
+// ============================================================================
+
+model Review {
+  id               String       @id @default(uuid()) @db.Uuid
+  customerId       String?      @db.Uuid
+  bookingId        String?      @db.Uuid
+  tourId           String?      @db.Uuid
+  reviewerName     String
+  reviewerCountry  String?
+  rating           Int
+  reviewText       String
+  reviewImageUrls  String[]
+  moderationStatus ReviewStatus @default(PENDING)
+  featured         Boolean      @default(false)
+  adminReply       String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  booking  Booking?  @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  tour     Tour?     @relation(fields: [tourId], references: [id], onDelete: SetNull)
+
+  @@index([moderationStatus, featured])
+  @@index([tourId])
+}
+
+// ============================================================================
+// M. CMS, CONTACT & SETTINGS
+// ============================================================================
+
+model FAQ {
+  id        String   @id @default(uuid()) @db.Uuid
+  category  String   @default("General")
+  question  String
+  answer    String
+  published Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([published, sortOrder])
+}
+
+model PageContent {
+  id        String   @id @default(uuid()) @db.Uuid
+  slug      String   @unique
+  title     String
+  sections  Json
+  seoTitle  String?
+  seoDesc   String?
+  published Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+}
+
+model SiteSetting {
+  id        String   @id @default(uuid()) @db.Uuid
+  key       String   @unique
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model ContactInquiry {
+  id        String   @id @default(uuid()) @db.Uuid
+  fullName  String
+  email     String
+  phone     String?
+  subject   String
+  message   String
+  handled   Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+// ============================================================================
+// N. NOTIFICATIONS & EMAIL LOGS
+// ============================================================================
+
+model Notification {
+  id        String   @id @default(uuid()) @db.Uuid
+  type      String
+  title     String
+  message   String
+  entityRef String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([isRead, createdAt])
+}
+
+model EmailLog {
+  id           String      @id @default(uuid()) @db.Uuid
+  templateName String
+  recipient    String
+  subject      String
+  payload      Json?
+  status       EmailStatus @default(PENDING_PROVIDER_CONFIG)
+  provider     String?
+  errorMessage String?
+  sentAt       DateTime?
+  createdAt    DateTime    @default(now())
+
+  @@index([templateName, status])
+  @@index([createdAt])
+}
